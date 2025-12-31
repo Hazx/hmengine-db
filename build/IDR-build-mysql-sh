@@ -1,7 +1,10 @@
 #!/bin/bash
 
 ## 组件版本
-export set_ver_mysql=8.0.43
+export set_ver_mysql=8.0.44
+export set_ver_mysqld_exporter=0.18.0
+
+set -e
 
 ## 安装MySQL依赖组件
 echo "安装MySQL依赖组件..."
@@ -61,6 +64,20 @@ rm -fr /db_server/var
 rm -f /db_server/mysqlrouter-log-rotate
 rm -fr /db_server/support-files
 
+## 指标器
+cd /root/hazx/src
+arch=$(uname -p)
+if [[ $arch == "aarch64" ]] || [[ $arch == "arm64" ]];then
+    arch=arm64
+elif [[ $arch == "x86_64" ]];then
+    arch=amd64
+else
+    echo "不支持当前CPU架构"
+    exit 1
+fi
+tar zxvf mysqld_exporter-${set_ver_mysqld_exporter}.linux-${arch}.tar.gz
+mv mysqld_exporter-${set_ver_mysqld_exporter}.linux-${arch}/mysqld_exporter /db_server/bin/
+chmod +x /db_server/bin/mysqld_exporter
 
 
 sleep 6

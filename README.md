@@ -1,18 +1,18 @@
 # HMengine-DB
 
-HMengine-DB 是一个基于 MySQL 8 构建并进行了性能调优的数据库引擎，数据库读写性能相较默认参数的 MySQL 有着翻倍提升。支持 X86_64 及 ARM64 平台。
+HMengine-DB 是一个基于 MySQL 8 构建并进行了性能调优的数据库引擎，数据库读写性能相较默认参数的 MySQL 有着翻倍提升。支持 X86_64 及 ARM64 平台。兼容 Prometheus 监控。
 
 对应镜像及版本：
 
-- `hazx/hmengine-db:1.4-r0`
+- `hazx/hmengine-db:1.5-r0`
 
 # 组件版本
 
-- MySQL：8.0.43
+- MySQL：8.0.44
 
 # 使用镜像
 
-你可以直接下载使用我编译好的镜像 `docker pull hazx/hmengine-db:1.4-r0`，你也可以参照 [编译与打包](#编译与打包) 部分的说明自行编译打包镜像。
+你可以直接下载使用我编译好的镜像 `docker pull hazx/hmengine-db:1.5-r0`，你也可以参照 [编译与打包](#编译与打包) 部分的说明自行编译打包镜像。
 
 ## 内部路径映射参考
 
@@ -26,6 +26,7 @@ HMengine-DB 是一个基于 MySQL 8 构建并进行了性能调优的数据库�
 ## 内部端口映射参考
 
 - 6000/TCP：数据库默认端口
+- 6001/TCP：指标数据端口
 
 ## 创建容器示例
 
@@ -35,7 +36,7 @@ docker run -d --cap-add SYS_NICE \
     -p 6000:6000 \
     -v /home/db_data:/db_server/data \
     -e DB_PASSWORD=PaSsWoRd1234 \
-    hazx/hmengine-db:1.4-r0
+    hazx/hmengine-db:1.5-r0
 ```
 
 ## 环境变量
@@ -52,6 +53,9 @@ DB_LCTN | 表名大小写不敏感 | `false`/`true` | `false` |
 DB_MAXPKT | 数据包限制大小 | 容量 | `32M` | 
 DB_MEM | 工作内存 | 容量 | 主机可用内存 | √
 DB_UPGRADE | 数据升级 | `AUTO`/`NONE`/`MINIMAL`/`FORCE` | `AUTO` | √
+METRICS_MODE | 指标运行模式 | `NONE`/`DOCKER`/`K8S` | `NONE` | √
+METRICS_PORT | 指标器端口 | 数字 | `6001` | √
+METRICS_PASSWORD | 指标器密码 | 字符串或空 | 空 | √
 
 
 **Tips:**
@@ -61,6 +65,8 @@ DB_UPGRADE | 数据升级 | `AUTO`/`NONE`/`MINIMAL`/`FORCE` | `AUTO` | √
 - `DB_IRLC` 调优建议: 存储快、CPU强则可开到1G、2G甚至更高。调大可提高读写性能，但会增加数据库意外关闭后的启动(恢复)时间。（对应参数：innodb_redo_log_capacity）
 - `DB_LCTN` : 仅在首次初始化时生效，且一旦完成初始化后不可修改。
 - `DB_MEM` : 用于自动调优参考的内存容量，非实际使用或限制的容量。不可大于主机内存。参考写法：1024M、8G。
+- `METRICS_MODE` : 用于确定指标器的运行方式，配置为`DOCKER`则与数据库一起运行在一个容器内，配置为`K8S`则当前容器仅运行指标器。
+- `METRICS_PASSWORD` : 用于配置指标器的basic认证，用户名为`metrics`，配置为空或不配置则不启用basic认证。
 
 ## 数据库默认参数
 
@@ -82,7 +88,7 @@ default_storage_engine | innodb
 lower_case_table_names | 0
 slow_query_log | 0
 back_log | 3000
-binlog_cache_size | 2097152
+binlog_cache_size | 2M
 binlog_expire_logs_seconds | 86400
 binlog_format | ROW
 binlog_row_image | minimal
@@ -109,7 +115,7 @@ interactive_timeout | 7200
 join_buffer_size | (动态调优)
 long_query_time | 10
 max_allowed_packet | 32M
-max_binlog_cache_size | 32M
+max_binlog_cache_size | 512MB
 max_connections | 2000
 max_error_count | 64
 max_heap_table_size | 67108864

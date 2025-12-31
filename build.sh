@@ -1,13 +1,12 @@
 #!/bin/bash
 
 ## 源码编译-源码来源
-## https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.43.tar.gz
-
+## https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.44.tar.gz
 
 docker_path=hazx
 docker_img=hmengine-db
-docker_tag=1.4-r0
-docker_base=ubuntu:jammy-20240911.1
+docker_tag=1.5-r0
+docker_base=ubuntu:jammy-20251013
 ## 编译线程数
 make_threads=${1:-2}
 
@@ -51,6 +50,10 @@ RUN chmod a+x /root/hazx/*.sh ;\
     /root/hazx/build.sh
 EOF
 docker build --progress=plain -t ${docker_img}:${docker_tag}-build-base build_${docker_img}/build/
+if [ $? -ne 0 ]; then
+    echo "[ERROR] 构建编译环境镜像环节失败"
+    exit 1
+fi
 
 
 ## 编译MySQL
@@ -67,6 +70,10 @@ RUN chmod a+x /root/hazx/*.sh ;\
 CMD /root/hazx/export.sh
 EOF
 docker build --progress=plain -t ${docker_img}:${docker_tag}-build-mysql build_${docker_img}/build/
+if [ $? -ne 0 ]; then
+    echo "[ERROR] 编译MySQL环节失败"
+    exit 1
+fi
 mkdir -p build_${docker_img}/package
 docker run --rm --name tmp-hmengine-build-export-mysql \
     -v ${pwd_dir}/build_${docker_img}/package:/export \
@@ -80,6 +87,7 @@ cp build/IDR-imginit-sh build_${docker_img}/package/img_init.sh
 cp build/IDR-dbserver-sh build_${docker_img}/package/dbserver.sh
 cp build/etc/default.cnf build_${docker_img}/package/default.cnf
 cp build/etc/init.cnf build_${docker_img}/package/init.cnf
+cp build/etc/metrics-web.yaml build_${docker_img}/package/metrics-web.yaml
 rm -f build_${docker_img}/package/Dockerfile
 cat <<EOF > build_${docker_img}/package/Dockerfile
 FROM ${docker_base}
@@ -90,6 +98,7 @@ COPY img_init.sh /
 COPY dbserver.sh /db_server/
 COPY default.cnf /root/
 COPY init.cnf /root/
+COPY metrics-web.yaml /root/
 RUN chmod a+x /img_init.sh ;\
     /img_init.sh ;\
     rm -f /img_init.sh
@@ -99,7 +108,11 @@ CMD /db_server/dbserver.sh
 EXPOSE 6000
 EOF
 docker build --progress=plain -t ${docker_path}/${docker_img}:${docker_tag} build_${docker_img}/package/
-docker save ${docker_path}/${docker_img}:${docker_tag} | gzip -c > output/${docker_img}-${docker_tag}.tar.gz
+if [ $? -ne 0 ]; then
+    echo "[ERROR] 打包最终镜像环节失败"
+    exit 1
+fi
+docker save ${docker_path}/${docker_img}:${docker_tag} | gzip -c > output/${docker_img}-${docker_tag}-${arch}.tar.gz
 
 ## 清理垃圾
 docker rmi ${docker_img}:${docker_tag}-build-base

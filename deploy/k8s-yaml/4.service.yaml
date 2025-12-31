@@ -11,7 +11,32 @@ spec:
     - name: db
       protocol: TCP
       port: 6000
-      targetPort: 6000
+      targetPort: db
+  selector:
+    app: hmengine-db
+    release: hmengine-db
+  type: ClusterIP
+  sessionAffinity: None
+
+---
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: hmengine-db-metrics
+  namespace: default
+  labels:
+    app: hmengine-db
+    release: hmengine-db
+  annotations:
+    prometheus.io/port: '6001'
+    prometheus.io/scrape: 'true'
+spec:
+  ports:
+    - name: metrics
+      protocol: TCP
+      port: 6001
+      targetPort: metrics
   selector:
     app: hmengine-db
     release: hmengine-db

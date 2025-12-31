@@ -39,14 +39,21 @@ db_start_bg(){
     fi
 }
 
-## 函数：等待数据库就绪
+## 函数：等待数据库就绪   传参 init/不传
 db_wait_ready(){
     ATTEMPT=0
     while [ $ATTEMPT -lt 100 ]; do
-        /db_server/bin/mysql -N -u root \
-            --socket=/db_server/socket/mysql.sock \
-            -e "SELECT VERSION();" \
-            > /dev/null 2>&1
+        if [[ $1 = "init" ]]; then
+            /db_server/bin/mysql -N -u root \
+                --socket=/db_server/socket/mysql.sock \
+                -e "SELECT VERSION();" \
+                > /dev/null 2>&1
+        else
+            /db_server/bin/mysql -N -u root -p"${DB_PASSWORD}"\
+                --socket=/db_server/socket/mysql.sock \
+                -e "SELECT VERSION();" \
+                > /dev/null 2>&1
+        fi
         if [ $? -ne 0 ]; then
             sleep 3
             ATTEMPT=$((ATTEMPT + 1))
@@ -141,144 +148,184 @@ else
     sed -i "s/##DB_MAXPKT##/${DB_MAXPKT}/" /db_server/etc/my.cnf
 fi
 
-
-
-## 参数调优：计算工作内存
-db_node_mem=1073741824
-if [ ! -n "${DB_MEM}" ];then
-    db_node_mem_m=$(free -m | grep Mem | awk '{print $7}')
-    if ! [[ $db_node_mem_m =~ ^[0-9]+$ ]]; then
-        echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] cannot read system memory size, please set ENV: DB_MEM."
-        sleep 10
-        exit 1
-    fi
-    db_node_mem=$(((db_node_mem_m - 1) * 1048576))
-else
-    tmp_mem_num=$(echo "${DB_MEM}" | grep -oE '[0-9]+' | head -n 1)
-    tmp_mem_unit=$(echo "${DB_MEM}" | grep -oE '[a-zA-Z]$' | head -n 1)
-    if ! [[ $tmp_mem_num =~ ^[0-9]+$ ]]; then
-        echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM unrecognizable."
-        sleep 10
-        exit 1
-    fi
-    if [[ "${tmp_mem_unit}" == "G" || "${tmp_mem_unit}" == "g" || "${tmp_mem_unit}" == "GB" || "${tmp_mem_unit}" == "gb" ]]; then
-        db_node_mem=$((tmp_mem_num * 1073741824))
-    elif [[ "${tmp_mem_unit}" == "M" || "${tmp_mem_unit}" == "m" || "${tmp_mem_unit}" == "MB" || "${tmp_mem_unit}" == "mb" ]]; then
-        db_node_mem=$((tmp_mem_num * 1048576))
-    elif [[ "${tmp_mem_unit}" == "K" || "${tmp_mem_unit}" == "k" || "${tmp_mem_unit}" == "KB" || "${tmp_mem_unit}" == "kb" ]]; then
-        db_node_mem=$((tmp_mem_num * 1024))
-    else
-        db_node_mem=${tmp_mem_num}
-    fi
-    if ! [[ $db_node_mem =~ ^[0-9]+$ ]]; then
-        echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM unrecognizable."
-        sleep 10
-        exit 1
-    fi
+## 变量：METRICS_MODE
+if [ ! -n "${METRICS_MODE}" ];then
+    METRICS_MODE=NONE
+elif [[ "$METRICS_MODE" != "DOCKER" && "$METRICS_MODE" != "K8S" ]]; then
+    METRICS_MODE=NONE
 fi
 
-## 参数调优：innodb_buffer_pool_instances
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 8) 
-sed -i "s/##DB_IBPI##/${tmp_cnf_value}/" /db_server/etc/my.cnf
 
-## 参数调优：innodb_buffer_pool_size
-tmp_cnf_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} * 3 / 4 + 0.5}")
-sed -i "s/##DB_IBPS##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+## 判断指标器工作模式   是否需要启动mysql
+if [[ "$METRICS_MODE" = "NONE" ]] || [[ "$METRICS_MODE" = "DOCKER" ]]; then
 
-## 参数调优：innodb_lru_scan_depth
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 / 8 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 8192) 
-sed -i "s/##DB_ILSD##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-## 参数调优：innodb_page_cleaners
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 8) 
-sed -i "s/##DB_IPC##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-## 参数调优：innodb_purge_threads
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 8) 
-sed -i "s/##DB_IPT##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-## 参数调优：join_buffer_size
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 * 128 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 262144) 
-sed -i "s/##DB_JBS##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-## 参数调优：read_buffer_size
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 * 128 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 262144) 
-sed -i "s/##DB_RBS##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-## 参数调优：table_definition_cache
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 * 512 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 8192) 
-sed -i "s/##DB_TDC##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-## 参数调优：table_open_cache
-tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 * 1024 + 0.5}")
-tmp_cnf_value=$(least $tmp_calc_value 16384) 
-sed -i "s/##DB_TOC##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-
-## 初始化数据库
-if [ ! -e /db_server/data/mysql ];then
-
-    ## 初始化数据库底层信息
-    echo "[$(date +%Y%m%d-%H%M%S)] HMengine-DB Initializing..."
-    if [ -z "${DB_PASSWORD}" ]; then
-        echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_PASSWORD must be set."
-        sleep 10
-        exit 1
+    ## 参数调优：计算工作内存
+    db_node_mem=1073741824
+    if [ ! -n "${DB_MEM}" ];then
+        db_node_mem_m=$(free -m | grep Mem | awk '{print $7}')
+        if ! [[ $db_node_mem_m =~ ^[0-9]+$ ]]; then
+            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] cannot read system memory size, please set ENV: DB_MEM."
+            sleep 10
+            exit 1
+        fi
+        db_node_mem=$(((db_node_mem_m - 1) * 1048576))
+    else
+        tmp_mem_num=$(echo "${DB_MEM}" | grep -oE '[0-9]+' | head -n 1)
+        tmp_mem_unit=$(echo "${DB_MEM}" | grep -oE '[a-zA-Z]$' | head -n 1)
+        if ! [[ $tmp_mem_num =~ ^[0-9]+$ ]]; then
+            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM unrecognizable."
+            sleep 10
+            exit 1
+        fi
+        if [[ "${tmp_mem_unit}" == "G" || "${tmp_mem_unit}" == "g" || "${tmp_mem_unit}" == "GB" || "${tmp_mem_unit}" == "gb" ]]; then
+            db_node_mem=$((tmp_mem_num * 1073741824))
+        elif [[ "${tmp_mem_unit}" == "M" || "${tmp_mem_unit}" == "m" || "${tmp_mem_unit}" == "MB" || "${tmp_mem_unit}" == "mb" ]]; then
+            db_node_mem=$((tmp_mem_num * 1048576))
+        elif [[ "${tmp_mem_unit}" == "K" || "${tmp_mem_unit}" == "k" || "${tmp_mem_unit}" == "KB" || "${tmp_mem_unit}" == "kb" ]]; then
+            db_node_mem=$((tmp_mem_num * 1024))
+        else
+            db_node_mem=${tmp_mem_num}
+        fi
+        if ! [[ $db_node_mem =~ ^[0-9]+$ ]]; then
+            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM unrecognizable."
+            sleep 10
+            exit 1
+        fi
     fi
-    # rm -fr /db_server/data/*
-    rm -f /db_server/db-init.log
-    mkdir -p /db_server/data/
-    chown -R mysql:mysql /db_server/data
-    chmod -R 755 /db_server/data
-    /db_server/bin/mysqld \
-        --defaults-file=/db_server/etc/init.cnf \
-        --basedir=/db_server \
-        --user=mysql \
-        --mysqlx=OFF \
-        --initialize-insecure \
-        --log-error=/db_server/db-init.log
-    cat /db_server/db-init.log
-    sleep 3
 
-    ## 初始化管理员账户
+    ## 参数调优：innodb_buffer_pool_instances
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 8) 
+    sed -i "s/##DB_IBPI##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：innodb_buffer_pool_size
+    tmp_cnf_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} * 3 / 4 + 0.5}")
+    sed -i "s/##DB_IBPS##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：innodb_lru_scan_depth
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 / 8 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 8192) 
+    sed -i "s/##DB_ILSD##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：innodb_page_cleaners
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 8) 
+    sed -i "s/##DB_IPC##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：innodb_purge_threads
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 8) 
+    sed -i "s/##DB_IPT##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：join_buffer_size
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 * 128 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 262144) 
+    sed -i "s/##DB_JBS##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：read_buffer_size
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 * 128 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 262144) 
+    sed -i "s/##DB_RBS##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：table_definition_cache
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 * 512 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 8192) 
+    sed -i "s/##DB_TDC##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+    ## 参数调优：table_open_cache
+    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 * 1024 + 0.5}")
+    tmp_cnf_value=$(least $tmp_calc_value 16384) 
+    sed -i "s/##DB_TOC##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+
+
+    ## 初始化数据库
+    if [ ! -e /db_server/data/mysql ];then
+
+        ## 初始化数据库底层信息
+        echo "[$(date +%Y%m%d-%H%M%S)] HMengine-DB Initializing..."
+        if [ -z "${DB_PASSWORD}" ]; then
+            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_PASSWORD must be set."
+            sleep 10
+            exit 1
+        fi
+        # rm -fr /db_server/data/*
+        rm -f /db_server/db-init.log
+        mkdir -p /db_server/data/
+        chown -R mysql:mysql /db_server/data
+        chmod -R 755 /db_server/data
+        /db_server/bin/mysqld \
+            --defaults-file=/db_server/etc/init.cnf \
+            --basedir=/db_server \
+            --user=mysql \
+            --mysqlx=OFF \
+            --initialize-insecure \
+            --log-error=/db_server/db-init.log
+        cat /db_server/db-init.log
+        sleep 3
+
+        ## 初始化管理员账户
+        db_start_bg
+        db_wait_ready init
+        cat /db_server/db.log
+        echo "" > /db_server/db.log
+        echo "[$(date +%Y%m%d-%H%M%S)] Root user initializing..."
+        /db_server/bin/mysql -N -u root \
+            --socket=/db_server/socket/mysql.sock \
+            -e "DELETE FROM mysql.user WHERE user not in ('mysql.sys','mysql.infoschema','mysql.session');"
+        sleep 1
+        /db_server/bin/mysql -N -u root mysql \
+            --socket=/db_server/socket/mysql.sock \
+            -e "create user 'root'@'%' identified by '${DB_PASSWORD}';"
+        sleep 1
+        /db_server/bin/mysql -N -u root mysql \
+            --socket=/db_server/socket/mysql.sock \
+            -e "grant all on *.* to 'root'@'%' with grant option;"
+        sleep 1
+        /db_server/bin/mysql -N -u root mysql \
+            --socket=/db_server/socket/mysql.sock \
+            -e "flush privileges;"
+        sleep 3
+        echo "[$(date +%Y%m%d-%H%M%S)] Root user initialized."
+        cat /db_server/db.log
+
+        db_stop    
+    fi
+
+    ## 后台启动mysql
     db_start_bg
-    db_wait_ready
+
+    ## 输出mysql启动日志
     cat /db_server/db.log
     echo "" > /db_server/db.log
-    echo "[$(date +%Y%m%d-%H%M%S)] Root user initializing..."
-    /db_server/bin/mysql -N -u root \
-        --socket=/db_server/socket/mysql.sock \
-        -e "DELETE FROM mysql.user WHERE user not in ('mysql.sys','mysql.infoschema','mysql.session');"
-    sleep 1
-    /db_server/bin/mysql -N -u root mysql \
-        --socket=/db_server/socket/mysql.sock \
-        -e "create user 'root'@'%' identified by '${DB_PASSWORD}';"
-    sleep 1
-    /db_server/bin/mysql -N -u root mysql \
-        --socket=/db_server/socket/mysql.sock \
-        -e "grant all on *.* to 'root'@'%' with grant option;"
-    sleep 1
-    /db_server/bin/mysql -N -u root mysql \
-        --socket=/db_server/socket/mysql.sock \
-        -e "flush privileges;"
-    sleep 3
-    echo "[$(date +%Y%m%d-%H%M%S)] Root user initialized."
-    cat /db_server/db.log
-
-    db_stop    
 fi
 
-db_start_bg
+
+## 判断指标器工作模式   是否需要启动指标器
+if [[ "$METRICS_MODE" = "DOCKER" ]] || [[ "$METRICS_MODE" = "K8S" ]]; then
+    export MYSQLD_EXPORTER_PASSWORD=${DB_PASSWORD}
+    if [ ! -n "${METRICS_PASSWORD}" ];then
+        metrics_web_config=
+    else
+        metrics_web_config="--web.config.file /db_server/etc/metrics-web.yaml"
+        metrics_passwd=$(htpasswd -nbBC 10 "" "${METRICS_PASSWORD}" | tr -d ':\n')
+        echo "    metrics: ${metrics_passwd}" >> /db_server/etc/metrics-web.yaml
+    fi
+    echo "" > /db_server/db.log
+    sleep 1
+    db_wait_ready
+    if [[ "$METRICS_MODE" = "DOCKER" ]]; then
+        echo "[$(date +%Y%m%d-%H%M%S)] Metrics Mode: DOCKER"
+        echo "[$(date +%Y%m%d-%H%M%S)] Metrics web starting... HTTP Port: ${METRICS_PORT:-6001}"
+        nohup /db_server/bin/mysqld_exporter --mysqld.address localhost:${DB_PORT:-6000} --mysqld.username root ${metrics_web_config} --web.listen-address :${METRICS_PORT:-6001} > /dev/null 2>&1 &
+    elif [[ "$METRICS_MODE" = "K8S" ]]; then
+        echo "[$(date +%Y%m%d-%H%M%S)] Metrics Mode: K8S"
+        echo "[$(date +%Y%m%d-%H%M%S)] Metrics web starting... HTTP Port: ${METRICS_PORT:-6001}"
+        /db_server/bin/mysqld_exporter --mysqld.address localhost:${DB_PORT:-6000} --mysqld.username root ${metrics_web_config} --web.listen-address :${METRICS_PORT:-6001}
+    fi  
+fi
 
 ## 容器保活并输出日志
-cat /db_server/db.log
-echo "" > /db_server/db.log
-tail -f /db_server/db.log
+if [[ "$METRICS_MODE" = "NONE" ]] || [[ "$METRICS_MODE" = "DOCKER" ]]; then
+    tail -f /db_server/db.log
+fi
 

@@ -38,7 +38,7 @@ apt update -y
 
 ## 安装依赖环境
 echo "安装依赖环境..."
-apt install -y libaio1 libnuma1
+apt install -y libaio1 libnuma1 apache2-utils curl
 
 ## 配置权限
 chmod a+x /db_server/dbserver.sh
@@ -52,6 +52,9 @@ mkdir -p /db_server/tmp
 mv /root/default.cnf /db_server/etc/
 mv /root/init.cnf /db_server/etc/
 echo "" > /db_server/etc/custom.cnf
+
+## 指标器web配置文件
+mv /root/metrics-web.yaml /db_server/etc/
 
 ## 配置权限
 groupadd -g 666 mysql

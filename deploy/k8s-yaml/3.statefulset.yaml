@@ -24,9 +24,11 @@ spec:
           configMap:
             name: hmengine-db-config
             defaultMode: 420
+        - name: socket-dir
+          emptyDir: {}
       containers:
         - name: hmengine-db
-          image: hazx/hmengine-db:1.4-r0
+          image: hazx/hmengine-db:1.5-r0
           ports:
             - name: db
               containerPort: 6000
@@ -53,6 +55,8 @@ spec:
             - name: config
               mountPath: /db_server/etc/custom.cnf
               subPath: custom.cnf
+            - name: socket-dir
+              mountPath: /db_server/socket
           livenessProbe:
             exec:
               command:
@@ -73,6 +77,58 @@ spec:
             initialDelaySeconds: 60
             periodSeconds: 5
             timeoutSeconds: 6
+            successThreshold: 1
+            failureThreshold: 3
+          terminationMessagePath: /dev/termination-log
+          terminationMessagePolicy: File
+          imagePullPolicy: IfNotPresent
+        - name: metrics
+          image: hazx/hmengine-db:1.5-r0
+          ports:
+            - name: metrics
+              containerPort: 6001
+              protocol: TCP
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: hmengine-db-secret
+                  key: root-password
+            - name: METRICS_MODE
+              value: 'K8S'
+            - name: METRICS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: hmengine-db-secret
+                  key: metrics-password
+          resources: {}
+          volumeMounts:
+            - name: socket-dir
+              mountPath: /db_server/socket
+          livenessProbe:
+            exec:
+              command:
+              - /bin/sh
+              - -c
+              - |
+                AUTH_STR=$(echo -n "metrics:${METRICS_PASSWORD}" | base64)
+                curl -f -H "Authorization: Basic ${AUTH_STR}" http://localhost:${METRICS_PORT:-6001}/metrics > /dev/null 2>&1
+            initialDelaySeconds: 30
+            timeoutSeconds: 1
+            periodSeconds: 10
+            successThreshold: 1
+            failureThreshold: 3
+          readinessProbe:
+            exec:
+              command:
+              - /bin/sh
+              - -c
+              - |
+                AUTH_STR=$(echo -n "metrics:${METRICS_PASSWORD}" | base64)
+                curl -f -H "Authorization: Basic ${AUTH_STR}" http://localhost:${METRICS_PORT:-6001}/metrics > /dev/null 2>&1
+            initialDelaySeconds: 15
+            timeoutSeconds: 1
+            periodSeconds: 10
             successThreshold: 1
             failureThreshold: 3
           terminationMessagePath: /dev/termination-log

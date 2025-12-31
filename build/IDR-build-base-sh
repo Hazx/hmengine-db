@@ -1,5 +1,7 @@
 #!/bin/bash
 
+set -e
+
 ## 准备APT源
 mv /etc/apt/sources.list /etc/apt/sources.list.bk
 arch=$(uname -p)

@@ -98,6 +98,32 @@ least(){
     fi
 }
 
+## 函数：将正整数内存容量转换为字节，乘法前检查64位整数范围
+memory_to_bytes(){
+    local mem_digits mem_unit mem_multiplier mem_limit
+    if ! [[ "$1" =~ ^([0-9]+)([KkMmGg][Bb]?|[Bb])?$ ]]; then
+        return 1
+    fi
+    mem_digits=${BASH_REMATCH[1]}
+    mem_unit=${BASH_REMATCH[2]^^}
+    mem_digits=${mem_digits#"${mem_digits%%[!0]*}"}
+    if [ -z "$mem_digits" ]; then
+        return 1
+    fi
+    case "$mem_unit" in
+        G|GB) mem_multiplier=1073741824 ;;
+        M|MB) mem_multiplier=1048576 ;;
+        K|KB) mem_multiplier=1024 ;;
+        ""|B) mem_multiplier=1 ;;
+    esac
+    mem_limit=$((9223372036854775807 / mem_multiplier))
+    if [[ ${#mem_digits} -gt ${#mem_limit} \
+        || ( ${#mem_digits} -eq ${#mem_limit} && "$mem_digits" > "$mem_limit" ) ]]; then
+        return 1
+    fi
+    printf '%s\n' "$((10#$mem_digits * mem_multiplier))"
+}
+
 
 ## 处理配置文件
 cat /db_server/etc/default.cnf > /db_server/etc/my.cnf
@@ -168,62 +194,39 @@ if [[ "$METRICS_MODE" = "NONE" ]] || [[ "$METRICS_MODE" = "DOCKER" ]]; then
     fi
 
     ## 参数调优：计算工作内存
-    db_node_mem=1073741824
     if [ ! -n "${DB_MEM}" ];then
         db_node_mem_m=$(free -m | grep Mem | awk '{print $7}')
-        if ! [[ $db_node_mem_m =~ ^[0-9]+$ ]]; then
-            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] cannot read system memory size, please set ENV: DB_MEM."
-            sleep 10
+        if ! db_node_mem=$(memory_to_bytes "${db_node_mem_m}M"); then
+            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] Cannot read usable system memory size; please set ENV: DB_MEM."
             exit 1
         fi
-        db_node_mem=$(((db_node_mem_m - 1) * 1048576))
+        db_node_mem=$((db_node_mem - 1048576))
     else
-        tmp_mem_num=$(echo "${DB_MEM}" | grep -oE '[0-9]+' | head -n 1)
-        tmp_mem_unit=$(echo "${DB_MEM}" | grep -oE '[a-zA-Z]$' | head -n 1)
-        if ! [[ $tmp_mem_num =~ ^[0-9]+$ ]]; then
-            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM unrecognizable."
-            sleep 10
-            exit 1
-        fi
-        if [[ "${tmp_mem_unit}" == "G" || "${tmp_mem_unit}" == "g" || "${tmp_mem_unit}" == "GB" || "${tmp_mem_unit}" == "gb" ]]; then
-            db_node_mem=$((tmp_mem_num * 1073741824))
-        elif [[ "${tmp_mem_unit}" == "M" || "${tmp_mem_unit}" == "m" || "${tmp_mem_unit}" == "MB" || "${tmp_mem_unit}" == "mb" ]]; then
-            db_node_mem=$((tmp_mem_num * 1048576))
-        elif [[ "${tmp_mem_unit}" == "K" || "${tmp_mem_unit}" == "k" || "${tmp_mem_unit}" == "KB" || "${tmp_mem_unit}" == "kb" ]]; then
-            db_node_mem=$((tmp_mem_num * 1024))
-        else
-            db_node_mem=${tmp_mem_num}
-        fi
-        if ! [[ $db_node_mem =~ ^[0-9]+$ ]]; then
-            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM unrecognizable."
-            sleep 10
+        if ! db_node_mem=$(memory_to_bytes "$DB_MEM"); then
+            echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM must be a positive integer with an optional K/KB, M/MB, G/GB or B suffix, within the signed 64-bit byte range."
             exit 1
         fi
     fi
 
-    ## 参数调优：innodb_buffer_pool_instances
-    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
-    tmp_cnf_value=$(least $tmp_calc_value 8) 
-    sed -i "s/##DB_IBPI##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-    ## 参数调优：innodb_buffer_pool_size
-    tmp_cnf_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} * 3 / 4 + 0.5}")
-    sed -i "s/##DB_IBPS##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-    ## 参数调优：innodb_lru_scan_depth
-    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 / 8 + 0.5}")
-    tmp_cnf_value=$(least $tmp_calc_value 8192) 
-    sed -i "s/##DB_ILSD##/${tmp_cnf_value}/" /db_server/etc/my.cnf
+    ## 参数调优：innodb_buffer_pool_size、innodb_buffer_pool_instances
+    db_pool_budget=$((db_node_mem / 2))
+    db_pool_instances=$((db_pool_budget / 1073741824))
+    if [ "$db_pool_instances" -lt 1 ]; then
+        db_pool_instances=1
+    fi
+    db_pool_instances=$(least "$db_pool_instances" 8)
+    db_pool_alignment=$((134217728 * db_pool_instances))
+    db_pool_size=$((db_pool_budget / db_pool_alignment * db_pool_alignment))
+    if [ "$db_pool_size" -lt 134217728 ]; then
+        echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] ENV: DB_MEM must provide at least 256MiB to allocate an aligned buffer pool within the 50% budget."
+        exit 1
+    fi
+    sed -i "s/##DB_IBPI##/${db_pool_instances}/" /db_server/etc/my.cnf
+    sed -i "s/##DB_IBPS##/${db_pool_size}/" /db_server/etc/my.cnf
 
     ## 参数调优：innodb_page_cleaners
-    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
-    tmp_cnf_value=$(least $tmp_calc_value 8) 
+    tmp_cnf_value=$(least "$db_pool_instances" 4)
     sed -i "s/##DB_IPC##/${tmp_cnf_value}/" /db_server/etc/my.cnf
-
-    ## 参数调优：innodb_purge_threads
-    tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1073741824 + 0.5}")
-    tmp_cnf_value=$(least $tmp_calc_value 8) 
-    sed -i "s/##DB_IPT##/${tmp_cnf_value}/" /db_server/etc/my.cnf
 
     ## 参数调优：join_buffer_size
     tmp_calc_value=$(awk "BEGIN {printf \"%d\", ${db_node_mem} / 1048576 * 128 + 0.5}")

@@ -104,11 +104,11 @@ innodb_flush_log_at_trx_commit | 2
 innodb_flush_method | O_DIRECT
 innodb_io_capacity | 1000
 innodb_io_capacity_max | 40000
-innodb_lru_scan_depth | (动态调优)
+innodb_lru_scan_depth | 1024
 innodb_max_dirty_pages_pct | 75
 innodb_open_files | 20000
 innodb_page_cleaners | (动态调优)
-innodb_purge_threads | (动态调优)
+innodb_purge_threads | 4
 innodb_redo_log_capacity | 256M
 innodb_sort_buffer_size | 4M
 innodb_sync_array_size | 128

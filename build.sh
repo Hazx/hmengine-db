@@ -1,11 +1,11 @@
 #!/bin/bash
 
 ## 源码编译-源码来源
-## https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.44.tar.gz
+## https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.46.tar.gz
 
 docker_path=hazx
 docker_img=hmengine-db
-docker_tag=1.5-r0
+docker_tag=1.6-r0
 docker_base=ubuntu:jammy-20251013
 ## 编译线程数
 make_threads=${1:-2}

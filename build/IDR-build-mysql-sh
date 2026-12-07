@@ -1,8 +1,8 @@
 #!/bin/bash
 
 ## 组件版本
-export set_ver_mysql=8.0.44
-export set_ver_mysqld_exporter=0.18.0
+export set_ver_mysql=8.0.46
+export set_ver_mysqld_exporter=0.21.0
 
 set -e
 

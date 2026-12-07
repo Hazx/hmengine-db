@@ -28,7 +28,7 @@ spec:
           emptyDir: {}
       containers:
         - name: hmengine-db
-          image: hazx/hmengine-db:1.5-r0
+          image: hazx/hmengine-db:1.6-r0
           ports:
             - name: db
               containerPort: 6000
@@ -83,7 +83,7 @@ spec:
           terminationMessagePolicy: File
           imagePullPolicy: IfNotPresent
         - name: metrics
-          image: hazx/hmengine-db:1.5-r0
+          image: hazx/hmengine-db:1.6-r0
           ports:
             - name: metrics
               containerPort: 6001

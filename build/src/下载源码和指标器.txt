@@ -1,6 +1,6 @@
-https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.44.tar.gz
+https://dev.mysql.com/get/Downloads/MySQL-8.0/mysql-8.0.46.tar.gz
 下载源码包并放置于此目录中
 
-https://github.com/prometheus/mysqld_exporter/releases/download/v0.18.0/mysqld_exporter-0.18.0.linux-amd64.tar.gz
-https://github.com/prometheus/mysqld_exporter/releases/download/v0.18.0/mysqld_exporter-0.18.0.linux-arm64.tar.gz
+https://github.com/prometheus/mysqld_exporter/releases/download/v0.21.0/mysqld_exporter-0.21.0.linux-amd64.tar.gz
+https://github.com/prometheus/mysqld_exporter/releases/download/v0.21.0/mysqld_exporter-0.21.0.linux-arm64.tar.gz
 下载指标器并放置于此目录中

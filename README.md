@@ -4,15 +4,16 @@ HMengine-DB 是一个基于 MySQL 8 构建并进行了性能调优的数据库�
 
 对应镜像及版本：
 
-- `hazx/hmengine-db:1.5-r0`
+- `hazx/hmengine-db:1.6-r0`
 
 # 组件版本
 
-- MySQL：8.0.44
+- MySQL：8.0.46
+- mysqld_exporter：0.21.0
 
 # 使用镜像
 
-你可以直接下载使用我编译好的镜像 `docker pull hazx/hmengine-db:1.5-r0`，你也可以参照 [编译与打包](#编译与打包) 部分的说明自行编译打包镜像。
+你可以直接下载使用我编译好的镜像 `docker pull hazx/hmengine-db:1.6-r0`，你也可以参照 [编译与打包](#编译与打包) 部分的说明自行编译打包镜像。
 
 ## 内部路径映射参考
 
@@ -36,7 +37,7 @@ docker run -d --cap-add SYS_NICE \
     -p 6000:6000 \
     -v /home/db_data:/db_server/data \
     -e DB_PASSWORD=PaSsWoRd1234 \
-    hazx/hmengine-db:1.5-r0
+    hazx/hmengine-db:1.6-r0
 ```
 
 ## 环境变量

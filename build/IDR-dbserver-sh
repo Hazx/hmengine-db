@@ -159,6 +159,14 @@ fi
 ## 判断指标器工作模式   是否需要启动mysql
 if [[ "$METRICS_MODE" = "NONE" ]] || [[ "$METRICS_MODE" = "DOCKER" ]]; then
 
+    ## 挂载目录会覆盖镜像内权限，初始化和启动前重新设置Socket目录
+    if ! mkdir -p /db_server/socket \
+        || ! chown mysql:mysql /db_server/socket \
+        || ! chmod 755 /db_server/socket; then
+        echo "[$(date +%Y%m%d-%H%M%S)] [ERROR] Cannot prepare socket directory /db_server/socket (owner mysql:mysql, mode 755)."
+        exit 1
+    fi
+
     ## 参数调优：计算工作内存
     db_node_mem=1073741824
     if [ ! -n "${DB_MEM}" ];then
